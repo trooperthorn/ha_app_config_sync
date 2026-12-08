@@ -48,9 +48,19 @@ AppArmor profile. See [docs/security.md](docs/security.md).
 The behavioural smoke test in `scripts/smoke_test.sh` runs the engine
 against a local bare repository and proves the documented behaviour
 (first import, pull, push, exclusions, secret scan, conflict policy,
-rename, git directory placement). The AppArmor profile and the Supervisor
-mounts have not yet been exercised on a live installation; see
-[docs/decisions.md](docs/decisions.md).
+rename, git directory placement, first-run fetch failures, unrelated
+histories, rebuilding an invalid git directory, and a tracked path that
+is later excluded).
+
+On a live Home Assistant OS installation, version 2026.09.22.1 loaded
+the custom AppArmor profile and ran with both maps through key
+generation, host-key pinning, a 190-file import, fetch, merge and push
+without an AppArmor denial; the profile has not changed since. Changes
+made on the host have been seen committed and pushed on that
+installation. The pull direction (an edit made in the repository written
+into `/config`) is proven by the smoke test only. The entries in
+[docs/decisions.md](docs/decisions.md) record each of these, and the
+live findings that led to later releases.
 
 ## Repository layout
 

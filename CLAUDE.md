@@ -20,15 +20,21 @@ Validate workflow enforces it). Bump both on every release-worthy change.
 - Conflicts: `git merge -X theirs|ours` by `conflict_winner`; tree-level
   conflicts abort and report.
 
-## Status as of 2026-09-22 (v2026.09.22.2), live
+## Status as of 2026-12-07 (latest release v2026.10.10.1)
 
-Installed on the owner's Home Assistant OS instance the same day it was
-built and running since 16:30 UTC: first import pushed 190 files,
-subsequent cycles commit and push host changes, the AppArmor profile and
-both maps work on a live Supervisor (the 2026.09.22.1 note that they
-were unverified is superseded). Interval on the live install is 60
-minutes. Both Windows tasks of the previous workstation pipeline
-(`ha-config-deploy`, `ha-config-capture`) are disabled.
+Three releases followed the first: 2026.09.22.2, 2026.09.29.1 and
+2026.10.10.1, each driven by a finding on the live install and listed
+below. Which release the live install runs today is not recorded here.
+
+On 2026-09-22 the app was installed on the owner's Home Assistant OS
+instance the same day it was built and ran from 16:30 UTC: first import
+pushed 190 files, subsequent cycles committed and pushed host changes,
+and the AppArmor profile and both maps worked on a live Supervisor (the
+2026.09.22.1 note that they were unverified is superseded; `apparmor.txt`
+and the maps have not changed since). The interval on the live install
+was 60 minutes at that point. Both Windows tasks of the previous
+workstation pipeline (`ha-config-deploy`, `ha-config-capture`) are
+disabled.
 
 The pull direction (repository edit written into `/config`) is proven by
 the smoke test only. The owner does not edit in Forgejo: dashboards are
@@ -54,11 +60,25 @@ Findings from the live install, each recorded in `docs/decisions.md` or
   data directory, so `/data/repo.git` and `status.json` are not
   inspectable over SSH; Forgejo's commit view is the way to see what was
   pushed.
+- After a move to new hardware, `/data/repo.git` came back as a directory
+  git did not recognise and every cycle failed; 2026.09.29.1 moves such a
+  directory aside and rebuilds it (smoke scenario 11).
+- On 2026-10-11 (UTC), excluding paths the repository already tracked let
+  a refused merge's reset delete 120 tracked crash-dump files from
+  `/config` (they were recovered from history); 2026.10.10.1 keeps
+  tracked excluded paths on the host (smoke scenario 12).
 
-Open items: the release-automation App private key is not set on this
-repository (the Prepare release workflow will fail its credential check
-until it is); the Forgejo mirror list in `~/workspace/forgejo-mirror`
-does not include this repository yet.
+Release automation: the `RELEASE_AUTOMATION_CLIENT_ID` variable and the
+`RELEASE_AUTOMATION_PRIVATE_KEY` secret are both set on this repository
+(since 2026-09-22 and 2026-09-23 UTC). Every Prepare release run so far
+has succeeded but stopped at its decision step, because each release up
+to 2026.10.10.1 had its version bumped by hand in its own pull request.
+The token, branch and bump pull request steps have therefore not run
+yet, so that path is configured but unproven until the first change
+under `config_sync/` merges without a bump.
+
+Open item, as of 2026-09-22 and not rechecked since: the Forgejo mirror
+list in `~/workspace/forgejo-mirror` did not include this repository.
 
 ## House rules
 
