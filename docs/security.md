@@ -41,9 +41,19 @@ is removed from the PATH and CI asserts they stay absent.
 
 ## Security rating
 
-Expected Supervisor rating: base 5, +1 for the AppArmor profile, -1 for
-`homeassistant_api`, no other adjustments in the documented table. Not
-verified on a live installation.
+The documented rating table in the developer documentation (apps,
+presentation, Security) starts every app at 5 and adds 1 for a custom
+AppArmor profile, applied after installation. It lists no adjustment for
+`homeassistant_api`, `map`, or any other option this app sets, so the
+table gives an expected rating of 6. An earlier version of this section
+subtracted 1 for `homeassistant_api`; the table has no such row, so that
+adjustment is dropped here rather than carried forward without a source.
+
+What the live installation has verified is the profile itself: it loaded
+and ran without a denial on a live Supervisor (see the 2026-09-22 entry
+"the AppArmor profile and the maps are verified live" in
+`docs/decisions.md`). The rating the Supervisor displays for the
+installed app was not recorded, so the number above is still unverified.
 
 ## Out of scope
 
