@@ -191,3 +191,20 @@ latter from the repository (it also fails, since `git rm` refuses paths
 outside the sparse checkout without `--sparse`). Smoke test scenario 12
 replays the live sequence; it fails on 2026.09.29.1 and passes now.
 Shipped as 2026.10.10.1.
+
+## 2026-12-03: no capability added for the Supervisor 2026.12 reduced default set
+
+Supervisor 2026.12 removes `NET_RAW`, `MKNOD`, `AUDIT_WRITE` and `SETFCAP`
+from the default capability set of app containers on new installations,
+and on all installations no later than 2027.05 (developer blog, "Apps will
+lose four default Linux capabilities", 2026-11-06). An app that needs one
+has to list it in `privileged`.
+
+`config.yaml` is unchanged and requests none of them. The AppArmor profile
+grants no capability at all and only TCP, UDP and unix sockets, and the
+image is git and the OpenSSH client with no `sshd`, PAM, `setcap` or
+`mknod`, so none of the four is reachable today. The multicast plugin
+deprecation (developer blog, "The multicast plugin is being deprecated",
+2026-11-17) does not apply: the app does no discovery. Evidence and the
+device test are in security.md under "Supervisor 2026.12 reduced default
+capabilities". The device test has not been run.

@@ -55,6 +55,59 @@ and ran without a denial on a live Supervisor (see the 2026-09-22 entry
 `docs/decisions.md`). The rating the Supervisor displays for the
 installed app was not recorded, so the number above is still unverified.
 
+## Supervisor 2026.12 reduced default capabilities
+
+Supervisor 2026.12 stops granting `NET_RAW`, `MKNOD`, `AUDIT_WRITE` and
+`SETFCAP` to app containers on new installations unless the app lists them
+in `privileged`, and applies that to all installations no later than
+2027.05 (developer blog, "Apps will lose four default Linux capabilities",
+2026-11-06). This app requests none of them and `config.yaml` is
+unchanged: the audit of 2026-12-03 found nothing that needs one. The
+rating above does not change; `AUDIT_WRITE`, `MKNOD` and `SETFCAP` do not
+affect it, and `NET_RAW` was never requested.
+
+The AppArmor profile is the main evidence: it has no `capability` rule at
+all, and its only sockets are `inet` and `inet6` TCP and UDP plus `unix`
+(`apparmor.txt` lines 31 to 35). All four capabilities are already
+blocked, so dropping them from the bounding set changes nothing.
+
+| Capability | Result | Evidence |
+| --- | --- | --- |
+| `NET_RAW` | Not needed | No raw or packet socket in the profile. git reaches the remote over TCP (`ssh` via `GIT_SSH_COMMAND`, `config_sync.sh` line 147, or HTTPS); `ssh-keyscan` is TCP too. |
+| `MKNOD` | Not needed | No `mknod` in the Dockerfile or scripts; no `devices` in `config.yaml`. |
+| `AUDIT_WRITE` | Not needed | `openssh-client` only; no `sshd`, PAM, `su` or `login`. |
+| `SETFCAP` | Not needed | No `setcap` and no `libcap-utils`; the Dockerfile adds `bash`, `ca-certificates`, `git`, `jq` and `openssh-client` (lines 15 to 20). |
+
+The multicast plugin deprecation (developer blog, "The multicast plugin is
+being deprecated", 2026-11-17) does not apply. The app is on the internal
+network but discovers and announces nothing; its only outbound connection
+is git to the configured remote, and `.local` names are resolved by the
+DNS plugin, which the post says is unaffected.
+
+Not verified: the built image was not inspected for file capabilities
+(`getcap` is not in the image), though no package installed is expected to
+carry one. The device test settles it. It has not been run.
+
+Device test, from the 2026-11-06 post (Supervisor 2026.09.3 or newer, `ha`
+CLI 5.1.0 or newer):
+
+1. Turn on both flags, then confirm them with `ha supervisor info`:
+
+   ```shell
+   ha supervisor options \
+     --feature-flag app_drop_net_raw=true \
+     --feature-flag app_reduced_capabilities=true
+   ```
+
+2. Restart the app, so its container is recreated.
+3. In the container, run `grep CapBnd /proc/1/status`. Bits 13
+   (`NET_RAW`), 27 (`MKNOD`), 29 (`AUDIT_WRITE`) and 31 (`SETFCAP`) must be
+   clear. The app requests nothing in `privileged`, so the value should be
+   the post's `00000000000405fb`.
+4. Let one sync cycle run (push and fetch) and watch the app log for
+   `Operation not permitted`.
+5. To go back, set both flags to `false` and restart the app.
+
 ## Out of scope
 
 Vulnerabilities in git, OpenSSH, or the Alpine base image (tracked by the
