@@ -93,10 +93,35 @@ setup_transport() {
     esac
 }
 
+# The log is the only place an operator can read which key to register and
+# which host key was pinned: the app's /data is not visible from a terminal
+# app, and the host journal keeps about a day. Both are therefore logged at
+# every start, not only when the key is generated or the host key is
+# pinned. This flag keeps it to once per start; in loop mode setup_ssh
+# runs every cycle.
+SSH_IDENTITY_LOGGED=0
+
+# The public half is derived from the private key in use, so what is
+# logged is what the server has to accept even if the .pub file is missing
+# or stale. Private key material is never printed.
+log_ssh_key() {
+    local key="$1" pub
+    # -P "" answers the passphrase prompt, so a protected key fails here
+    # instead of waiting for input.
+    if ! pub="$(ssh-keygen -y -P "" -f "${key}" 2>/dev/null)"; then
+        log_debug "could not derive the public key from the ssh key (passphrase-protected?); its fingerprint is not logged"
+        return 0
+    fi
+    if [ -z "${SSH_KEY_FILE}" ]; then
+        log_info "Deploy public key, which the repository's deploy keys must list with write access: ${pub}"
+    fi
+    log_info "SSH key fingerprint: $(printf '%s\n' "${pub}" | ssh-keygen -lf -)"
+}
+
 setup_ssh() {
     mkdir -p "${SSH_DIR}"
     chmod 700 "${SSH_DIR}"
-    local key known_hosts strict
+    local key known_hosts strict announce=$(( ! SSH_IDENTITY_LOGGED ))
     if [ -n "${SSH_KEY_FILE}" ]; then
         key="${ADDON_CONFIG_DIR}/${SSH_KEY_FILE}"
         if [ ! -r "${key}" ]; then
@@ -111,10 +136,13 @@ setup_ssh() {
         if [ ! -s "${key}" ]; then
             ssh-keygen -q -t ed25519 -N "" -C "config-sync@home-assistant" -f "${key}"
             log_info "Generated a deploy key. Add this public key to the repository's deploy keys with write access:"
-            log_info "$(cat "${key}.pub")"
         fi
     fi
     log_debug "ssh key: ${key}"
+    if [ "${announce}" = 1 ]; then
+        log_ssh_key "${key}"
+        SSH_IDENTITY_LOGGED=1
+    fi
 
     if [ -n "${KNOWN_HOSTS_FILE}" ]; then
         known_hosts="${ADDON_CONFIG_DIR}/${KNOWN_HOSTS_FILE}"
@@ -141,6 +169,8 @@ setup_ssh() {
             fi
             mv "${known_hosts}.tmp" "${known_hosts}"
             log_warning "Pinned the SSH host key of ${host}${port:+:$port} on first use: $(ssh-keygen -lf "${known_hosts}" | tr '\n' ' '). Verify this fingerprint against the server; delete /data/ssh/known_hosts to re-pin."
+        elif [ "${announce}" = 1 ]; then
+            log_info "Pinned SSH host key: $(ssh-keygen -lf "${known_hosts}" | tr '\n' ' '). Delete /data/ssh/known_hosts to re-pin."
         fi
         strict="yes"
     fi

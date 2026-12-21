@@ -49,8 +49,9 @@ The behavioural smoke test in `scripts/smoke_test.sh` runs the engine
 against a local bare repository and proves the documented behaviour
 (first import, pull, push, exclusions, secret scan, conflict policy,
 rename, git directory placement, first-run fetch failures, unrelated
-histories, rebuilding an invalid git directory, and a tracked path that
-is later excluded).
+histories, rebuilding an invalid git directory, a tracked path that is
+later excluded, and the SSH key and pinned host key logged at every
+start).
 
 On a live Home Assistant OS installation, version 2026.09.22.1 loaded
 the custom AppArmor profile and ran with both maps through key

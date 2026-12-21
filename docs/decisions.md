@@ -208,3 +208,45 @@ deprecation (developer blog, "The multicast plugin is being deprecated",
 2026-11-17) does not apply: the app does no discovery. Evidence and the
 device test are in security.md under "Supervisor 2026.12 reduced default
 capabilities". The device test has not been run.
+
+## 2026-12-20: the SSH key and the pinned host key are logged at every start
+
+Until 2026.10.10.1 the public half of the generated deploy key was logged
+once, on the start that generated it, and the pinned host key's
+fingerprint once, on the cycle that pinned it. On the live install on
+2026-12-20 every hourly cycle failed with `Permission denied (publickey)`.
+The answer to "which key does the repository have to accept" was not
+obtainable: the generation line had left the host journal, which kept
+about 21 hours, and the Advanced SSH & Web Terminal app cannot read
+`/data/ssh/id_ed25519.pub`. Why the server refused the key is not
+established here; only that the key could not be read.
+
+`setup_ssh` now logs, once per start:
+
+- for the generated key, the public key ("Deploy public key") and its
+  fingerprint at info level;
+- for an operator key (`ssh_key_file`), the fingerprint only, because the
+  operator already holds the public half and the log should not grow by a
+  key nobody needs from it;
+- the fingerprint of the host key in `/data/ssh/known_hosts` when it was
+  pinned on an earlier start. The start that pins it keeps its warning.
+
+The public half is derived from the private key in use with
+`ssh-keygen -y`, not read from `id_ed25519.pub`, so the line is what `ssh`
+will offer even when the `.pub` file is missing or stale, and one code
+path serves both kinds of key. `-P ""` keeps a passphrase-protected key
+from waiting for input; such a key cannot work under `BatchMode=yes`
+anyway, and it gets one debug line instead of a fingerprint. Nothing from
+a private key file is printed. A public key and a fingerprint are not
+secrets, and the app log is readable only by Home Assistant
+administrators.
+
+Once per start, not once per cycle: in loop mode `setup_ssh` runs every
+interval, and repeating three lines every ten minutes would bury the
+cycle messages. A flag set after the first successful announcement keeps
+it to one. An alternative not taken: writing the public key into the
+app's config directory, which a terminal app can read. The log needs no
+second app and is where DOCS.md already sends the operator. Smoke test
+scenario 13 covers the generated key across two starts, loop mode, an
+operator key, and a passphrase-protected key, with no SSH server (the
+lines are logged before the first connection).
