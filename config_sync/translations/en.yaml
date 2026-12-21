@@ -29,8 +29,8 @@ configuration:
     description: >-
       File name of a private key placed in this app's config directory
       (/addon_configs/<slug>/). Leave empty to let the app generate an
-      ed25519 key on first start; it logs the public key to add to the
-      repository's deploy keys with write access.
+      ed25519 key on first start; it logs the public key at every start,
+      to add to the repository's deploy keys with write access.
   ssh_known_hosts_file:
     name: SSH known_hosts file
     description: >-

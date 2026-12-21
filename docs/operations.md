@@ -6,7 +6,11 @@
    up doing nothing and says so in the log.
 2. Read the log: the generated public key (add it to the repository's
    deploy keys with write access) and the pinned host key fingerprint
-   (verify it against the server).
+   (verify it against the server). From 2026.12.20.1 both are logged
+   again at every start, together with the key's fingerprint, so a
+   restart shows them after the first log has gone. Earlier versions
+   logged each only once, when the key was generated and when the host
+   key was pinned.
 3. Restart the app. The first cycle imports and pushes.
 
 ## Registering the deploy key
@@ -68,12 +72,16 @@ cleanly. The host's own commits keep pushing meanwhile.
 
 ## Re-pinning the host key
 
-Delete `/data/ssh/known_hosts` and restart. The new fingerprint is logged.
+Delete `/data/ssh/known_hosts` and restart. The new fingerprint is logged,
+as a warning on the start that pins it and as "Pinned SSH host key" on
+every start after that.
 
 ## Rotating the deploy key
 
 Delete `/data/ssh/id_ed25519` and `id_ed25519.pub`, restart, add the new
-public key in Forgejo, remove the old one.
+public key in Forgejo, remove the old one. The start that generates the
+key says so; that start and every later one log the public key and its
+fingerprint, so the log shows which key is in use at any time.
 
 ## Moving to a different remote or branch
 
