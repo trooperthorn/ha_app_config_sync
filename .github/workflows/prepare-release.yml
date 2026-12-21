@@ -126,7 +126,9 @@ jobs:
             --next-from-tags --timezone America/Chicago)"
           git config user.name "$BOT_NAME"
           git config user.email "$BOT_EMAIL"
-          git add -- config_sync/config.yaml
+          # Every file set_version.py wrote, read from .release.json; staging
+          # config.yaml alone left APP_VERSION behind and broke the lockstep.
+          git add -- $(python3 -c "import json; print(' '.join(f['path'] for f in json.load(open('.release.json'))['version_fields']))")
           git commit -m "Release v${VERSION}"
 
           if [ -z "$REMOTE_SHA" ]; then
