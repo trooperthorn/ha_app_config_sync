@@ -17,6 +17,22 @@ any credential found there as exposed to everyone who can read the
 repository. Smoke test scenario 5 now includes large files and fails on
 2026.10.10.1.
 
+## 2026.12.20.1
+
+The public half of the generated deploy key was logged once, on the start
+that generated it. On a live install whose cycles failed with
+`Permission denied (publickey)`, that line had left the host journal and
+`/data/ssh` was not readable from a terminal app, so nothing could say
+which key to register in the repository's deploy keys.
+
+Now every start logs the generated key's public half ("Deploy public key")
+and its fingerprint ("SSH key fingerprint"), and the fingerprint of the
+host key pinned on an earlier start ("Pinned SSH host key"). Restart the
+app to see them. With `ssh_key_file` set, only the fingerprint of that key
+is logged, and a passphrase-protected key gets one debug line instead.
+Private key material is never logged. The lines appear once per start, not
+once per cycle. Smoke test scenario 13 covers it.
+
 ## 2026.10.10.1
 
 Excluding a path the repository already tracked could delete it from the

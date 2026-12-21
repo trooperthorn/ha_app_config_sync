@@ -24,11 +24,14 @@ The git directory lives in the app's `/data`, not inside `/config`, so no
 2. Install and start this app with `remote_url` set to the SSH clone URL of
    that repository using Forgejo's built-in SSH port, for example
    `ssh://git@truenas.example:30143/SecretSquirrel/ha-config.git`.
-3. Read the app log. The first start prints a generated public key. In
-   Forgejo, open the repository, Settings, Deploy keys, add it, and tick
-   "Enable write access".
-4. The log also prints the fingerprint of the SSH host key it pinned on
-   first contact. Compare it with the server's (on Forgejo,
+3. Read the app log. The first start generates a key, and every start
+   prints its public half ("Deploy public key") and its fingerprint, so the
+   key can still be read after the first log has gone. In Forgejo, open the
+   repository, Settings, Deploy keys, add it, and tick "Enable write
+   access". With `ssh_key_file` set, only the fingerprint of your own key
+   is printed.
+4. The log also prints, at every start, the fingerprint of the SSH host
+   key it pinned on first contact. Compare it with the server's (on Forgejo,
    `ssh-keygen -lf` on the host key file, or the fingerprint the Forgejo
    admin page shows). To pin it in advance instead, place a `known_hosts`
    file in `/addon_configs/<slug>/` and name it in `ssh_known_hosts_file`.

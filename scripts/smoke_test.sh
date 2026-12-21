@@ -15,7 +15,9 @@
 #  10. two unrelated histories merge under the conflict policy;
 #  11. a git directory that is not a repository is moved aside and rebuilt;
 #  12. a tracked path that is then excluded stays on the host, also when
-#      the repository deletes it while the host is changing it.
+#      the repository deletes it while the host is changing it;
+#  13. the ssh key's public half and fingerprint, and the pinned host key's
+#      fingerprint, are logged at every start and only once per start.
 #
 #   scripts/smoke_test.sh <image-tag>
 set -euo pipefail
@@ -275,5 +277,63 @@ git -C "${CLONE5}" pull -q origin main
 grep -q 'clean' "${CLONE5}/ha_soc/last_stop.json" || fail "the host's excluded copy was pushed over the repository's"
 [ -f "${HOST5}/ha_soc/crash-1/core.txt" ] || fail "the crash dump did not survive a later cycle"
 ok "tracked paths that are then excluded stay on the host"
+
+echo "== 13. the ssh key and the pinned host key are logged at every start"
+# Live on 2026-12-20: the generated deploy key had never been registered,
+# the one log line that printed it had left the host journal, and /data was
+# not readable, so nothing could say which key to register. No ssh server is
+# needed here: the key is logged before the first connection, and every
+# cycle is expected to fail at that connection (nothing listens on port 1).
+HOST6="${WORK}/host6"; DATA6="${WORK}/data6"; ADDON6="${WORK}/addon6"
+mkdir -p "${HOST6}" "${DATA6}" "${ADDON6}"; : > "${DATA6}/exclude"
+# ssh-keygen and ssh refuse to run as a uid that has no passwd entry.
+printf 'root:x:0:0:root:/root:/bin/sh\nsmoke:x:%s:%s:smoke:/data:/bin/sh\n' "$(id -u)" "$(id -g)" > "${WORK}/passwd"
+ssh6() {
+    local key_file="$1"; shift
+    # --init: as PID 1 the engine would ignore the signal `timeout` sends.
+    docker run --rm --init --user "$(id -u):$(id -g)" \
+        -v "${HOST6}:/homeassistant" -v "${DATA6}:/data" -v "${ADDON6}:/addon_config" -v "${WORK}/passwd:/etc/passwd:ro" \
+        -e SYNC_REMOTE_URL=ssh://git@127.0.0.1:1/org/repo.git -e SYNC_BRANCH=main -e SYNC_SSH_KEY_FILE="${key_file}" \
+        -e SYNC_INTERVAL_MINUTES=0 -e SYNC_LOG_LEVEL=debug -e SYNC_EXCLUDE_FILE=/data/exclude \
+        --entrypoint "$1" "${IMAGE}" "${@:2}" 2>&1 || true
+}
+ssh6 "" /usr/local/bin/config_sync.sh once > "${WORK}/step13a.log"
+sed 's/^/    /' "${WORK}/step13a.log"
+grep -q "Generated a deploy key" "${WORK}/step13a.log" || fail "the first start did not generate a deploy key"
+[ -s "${DATA6}/ssh/id_ed25519.pub" ] || fail "the generated public key file is missing"
+PUB6="$(cat "${DATA6}/ssh/id_ed25519.pub")"
+FP6="$(ssh-keygen -lf "${DATA6}/ssh/id_ed25519.pub" | cut -d' ' -f2)"
+grep -qF "${PUB6}" "${WORK}/step13a.log" || fail "the first start did not log the generated public key"
+# Stand in for a host key pinned on first use, and lose the .pub file: the
+# public half must come from the private key that ssh will offer.
+printf '[127.0.0.1]:1 %s\n' "$(cut -d' ' -f1,2 "${DATA6}/ssh/id_ed25519.pub")" > "${DATA6}/ssh/known_hosts"
+rm -f "${DATA6}/ssh/id_ed25519.pub"
+ssh6 "" /usr/local/bin/config_sync.sh once > "${WORK}/step13b.log"
+sed 's/^/    /' "${WORK}/step13b.log"
+! grep -q "Generated a deploy key" "${WORK}/step13b.log" || fail "the second start generated a new key"
+grep -qF "${PUB6}" "${WORK}/step13b.log" || fail "a later start did not log the public key"
+grep -qF "SSH key fingerprint: 256 ${FP6} " "${WORK}/step13b.log" || fail "a later start did not log the key fingerprint"
+grep -qF "Pinned SSH host key: 256 ${FP6} " "${WORK}/step13b.log" || fail "a later start did not log the pinned host key fingerprint"
+# Loop mode with no pause between cycles: several cycles, one announcement.
+ssh6 "" timeout 3 /usr/local/bin/config_sync.sh loop > "${WORK}/step13c.log"
+[ "$(grep -c "Cycle finished with an error" "${WORK}/step13c.log")" -ge 2 ] || fail "setup: loop mode did not run at least two cycles"
+[ "$(grep -c "SSH key fingerprint: " "${WORK}/step13c.log")" -eq 1 ] || fail "loop mode logged the key fingerprint more or less than once per start"
+[ "$(grep -c "Pinned SSH host key: " "${WORK}/step13c.log")" -eq 1 ] || fail "loop mode logged the host key fingerprint more or less than once per start"
+# An operator key: fingerprint only, nothing from the private key file.
+ssh-keygen -q -t ed25519 -N "" -C operator -f "${ADDON6}/operator_ed25519"
+OPFP6="$(ssh-keygen -lf "${ADDON6}/operator_ed25519.pub" | cut -d' ' -f2)"
+rm -f "${ADDON6}/operator_ed25519.pub"
+ssh6 operator_ed25519 /usr/local/bin/config_sync.sh once > "${WORK}/step13d.log"
+sed 's/^/    /' "${WORK}/step13d.log"
+grep -qF "SSH key fingerprint: 256 ${OPFP6} " "${WORK}/step13d.log" || fail "the operator key's fingerprint was not logged"
+! grep -q "Deploy public key" "${WORK}/step13d.log" || fail "the operator key's public half was logged as a generated deploy key"
+! grep -qF -e "PRIVATE KEY" -e "$(sed -n 2p "${ADDON6}/operator_ed25519")" "${WORK}/step13d.log" || fail "private key material reached the log"
+# A passphrase-protected operator key: one debug line, no prompt, no fingerprint.
+ssh-keygen -q -t ed25519 -N "smoke-test-passphrase" -C locked -f "${ADDON6}/locked_ed25519"
+ssh6 locked_ed25519 /usr/local/bin/config_sync.sh once > "${WORK}/step13e.log"
+sed 's/^/    /' "${WORK}/step13e.log"
+grep -q "could not derive the public key" "${WORK}/step13e.log" || fail "a protected key did not produce the debug line"
+! grep -q "SSH key fingerprint: " "${WORK}/step13e.log" || fail "a fingerprint was logged for a key that could not be read"
+ok "ssh key and pinned host key logged at every start, once per start"
 
 echo "== all smoke checks passed"
