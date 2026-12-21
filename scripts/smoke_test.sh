@@ -8,7 +8,7 @@
 #   3. a change made on the host is pushed to the repository;
 #   4. an excluded path never crosses in either direction;
 #   5. a secret-looking file is left out of the commit, whatever its size,
-#      and a binary file is not scanned;
+#      binary files included;
 #   6. a same-line conflict resolves to conflict_winner;
 #   7. the repository's rename of a file removes the old name on the host;
 #   8. no .git directory appears in the configuration directory;
@@ -120,19 +120,22 @@ filler() { head -c "$1" /dev/zero | tr '\0' 'x' | fold -w 79; echo; }
 filler 4194304 > "${HOST}/large_fine.yaml"
 # A name git would read as pathspec magic is still taken out of the commit.
 printf 'api_token: "abcdefghijklmnopqrstuvwxyz0123"\n' > "${HOST}/:colon_secret.yaml"
-# A binary file is not scanned, whatever its size.
+# A binary file is scanned like any other, whatever its size, and one
+# without a credential-looking line still crosses.
 { printf 'x\0y\napi_token: "abcdefghijklmnopqrstuvwxyz0123"\n'; } > "${HOST}/small.bin"
 { printf 'x\0y\napi_token: "abcdefghijklmnopqrstuvwxyz0123"\n'; filler 204800; } > "${HOST}/large.bin"
+{ printf 'x\0y\n'; filler 204800; } > "${HOST}/fine.bin"
 sync 2>&1 | tee "${WORK}/step5b.log" | sed 's/^/    /'
 git -C "${CLONE}" pull -q origin main
 [ ! -e "${CLONE}/large_secret_first.yaml" ] || fail "a large file with a credential on its first line was pushed"
 [ ! -e "${CLONE}/large_secret_last.yaml" ] || fail "a large file with a credential on its last line was pushed"
 [ -f "${CLONE}/large_fine.yaml" ] || fail "a large file without a credential was withheld"
 [ ! -e "${CLONE}/:colon_secret.yaml" ] || fail "a credential-looking file whose name starts with a colon was pushed"
-[ -f "${CLONE}/small.bin" ] || fail "a small binary file was scanned as text and withheld"
-[ -f "${CLONE}/large.bin" ] || fail "a large binary file was scanned as text and withheld"
-grep -q "secret_scan left 3 file(s) uncommitted" "${WORK}/step5b.log" || fail "the secret scan did not withhold exactly the three credential-looking files"
-rm -f "${HOST}/large_secret_first.yaml" "${HOST}/large_secret_last.yaml" "${HOST}/:colon_secret.yaml"
+[ ! -e "${CLONE}/small.bin" ] || fail "a small binary file with a credential-looking line was pushed"
+[ ! -e "${CLONE}/large.bin" ] || fail "a large binary file with a credential-looking line was pushed"
+[ -f "${CLONE}/fine.bin" ] || fail "a binary file without a credential-looking line was withheld"
+grep -q "secret_scan left 5 file(s) uncommitted" "${WORK}/step5b.log" || fail "the secret scan did not withhold exactly the five credential-looking files"
+rm -f "${HOST}/large_secret_first.yaml" "${HOST}/large_secret_last.yaml" "${HOST}/:colon_secret.yaml" "${HOST}/small.bin" "${HOST}/large.bin"
 ok "secret scan"
 
 echo "== 6. same-line conflict resolves to conflict_winner"

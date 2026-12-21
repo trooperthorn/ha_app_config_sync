@@ -60,7 +60,7 @@ does not pass the double quotes through), list the files the scan would
 withhold today:
 
 ```bash
-git grep -I -i -l -E -e '(-----BEGIN [A-Z ]*PRIVATE KEY-----)|(^[[:space:]]*"?(password|passwd|api_key|apikey|api_token|access_token|refresh_token|client_secret|secret|token|private_key)"?[[:space:]]*[:=][[:space:]]*"?[^"[:space:]!{$][^"[:space:]]{11,})'
+git grep -a -i -l -E -e '(-----BEGIN [A-Z ]*PRIVATE KEY-----)|(^[[:space:]]*"?(password|passwd|api_key|apikey|api_token|access_token|refresh_token|client_secret|secret|token|private_key)"?[[:space:]]*[:=][[:space:]]*"?[^"[:space:]!{$][^"[:space:]]{11,})'
 ```
 
 The pattern is the engine's `SECRET_PATTERN` as of 2026.12.20.2. No output

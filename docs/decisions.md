@@ -285,30 +285,40 @@ The same measurement showed that the binary skip never worked as written.
 BusyBox grep accepts `-I` and ignores it, so small binary files were
 scanned as text and large ones were skipped only by the same SIGPIPE.
 
-The scan now runs `git grep --cached -I -q -i -E` on each added or
+The scan now runs `git grep --cached -a -q -i -E` on each added or
 modified path. It reads the blob from the index in one process, so there
-is no writer whose death can change the verdict, and `-I` is git's own
-binary test. Status 1 is the only clean result; status 0 withholds the
-file as before, and any other status withholds it with a "could not be
-scanned" warning, because an unreadable file being treated as clean is
-the failure this entry is about. The pattern is unchanged. On 26 sample
-lines run through both matchers in the image, BusyBox grep and git grep
-matched the same 15.
+is no writer whose death can change the verdict. Status 1 is the only
+clean result; status 0 withholds the file as before, and any other status
+withholds it with a "could not be scanned" warning, because an unreadable
+file being treated as clean is the failure this entry is about. The
+pattern is unchanged. On 26 sample lines run through both matchers in the
+image, BusyBox grep and git grep matched the same 15.
+
+Binary files are scanned too (`-a`), by the owner's decision on
+2026-12-20. The first version of this change skipped them with `-I`,
+which is what the old code meant to do. That left two ways past the scan:
+a text file with a NUL byte in its first 8000 bytes, which git calls
+binary, and a `.gitattributes` file marking a text file `binary` or
+`-diff` (seen in the image: the marked file was pushed). A scan that
+skips a kind of file is a way out for a credential, and the cost of not
+skipping is small: a binary file that happens to hold a matching line is
+withheld and named every cycle until it is excluded, and the scan of a
+64 MiB binary file took under one second in the image (0.89 s for random
+bytes, 0.82 s for the same with no newline, 0.27 s for zeros). With `-a`
+the marked file is withheld, and a private key block is found after a NUL
+byte on the same line.
 
 Alternatives considered. ShellCheck's own suggestion, `grep -q PATTERN
-<(git show ...)`, fixes the status but keeps BusyBox grep, and with it a
-binary test that does nothing; a separate binary test would have been
-more code than the one command that replaces both pipelines. Dropping
-`pipefail` for the function would hide the next real failure of git.
+<(git show ...)`, fixes the status but keeps BusyBox grep, which scans
+binary files only because it ignores a flag and treats its own failure
+(status 2) the same as "no match". Dropping `pipefail` for the function
+would hide the next real failure of git.
 
 Known limits of the new form:
 
-- Binary is git's definition: a NUL byte in the first 8000 bytes, or a
-  `binary` or `-diff` attribute. A `.gitattributes` file in the
-  configuration directory that marks a text file that way exempts it from
-  the scan (checked by hand in the image, not in the smoke test). That is
-  left alone: the scan is a net for accidents, and whoever can write that
-  file can already write `exclude` or the repository.
+- A matching line is only found in an encoding where the pattern's
+  characters are single bytes. The same credential line written as UTF-16
+  is not matched (checked by hand). That was true of the old scan too.
 - The "could not be scanned" branch was checked by hand with a
   deliberately broken pattern (git grep status 128, both files withheld,
   nothing pushed). The smoke test has no way to make git grep fail.
@@ -330,7 +340,8 @@ runner does not report SC2337 yet; when it does, that line will fail the
 lint job and should become a test on captured output.
 
 Smoke test scenario 5 now adds two large credential-looking files (first
-line, last line), a large clean file, two binary files and a
-credential-looking file whose name starts with a colon. It failed five
+line, last line), a large clean file, two binary files with a
+credential-looking line and one without, and a credential-looking file
+whose name starts with a colon. It failed five
 runs out of five on each of 2026.10.10.1 and 2026.12.20.1, and passes
 now. Shipped as 2026.12.20.2.

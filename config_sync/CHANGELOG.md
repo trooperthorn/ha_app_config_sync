@@ -19,10 +19,12 @@ Now `git grep` reads the staged file itself, with no pipe, so size no
 longer matters, and a file the scan cannot read is left out of the commit
 instead of being treated as clean. Three smaller things change with it:
 
-- Binary files are really skipped now. The image's grep is BusyBox, which
-  accepts `-I` and ignores it, so a small binary file was scanned as text.
-  Binary means what git means: a NUL byte in the first 8000 bytes, or a
-  `binary` or `-diff` attribute in a `.gitattributes` file.
+- Binary files are scanned at every size. The old scan meant to skip
+  them, but the image's grep is BusyBox, which accepts `-I` and ignores
+  it, so small binary files were scanned and large ones were skipped only
+  by the fault above. Scanning them is now deliberate, because a skipped
+  kind of file is a way past the scan. A binary file that happens to hold
+  a matching line is left out and named until it is added to `exclude`.
 - A credential-looking file whose name starts with a colon was named in
   the log as left out and then committed anyway. It is left out now.
 - After the update, expect a warning each cycle for any large file that
