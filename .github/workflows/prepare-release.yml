@@ -126,7 +126,10 @@ jobs:
             --next-from-tags --timezone America/Chicago)"
           git config user.name "$BOT_NAME"
           git config user.email "$BOT_EMAIL"
-          git add -- config_sync/config.yaml
+          # Stage every file set_version.py wrote. The paths come from
+          # .release.json, so the commit cannot leave one version field behind
+          # and fail the lockstep check.
+          git add -- $(python3 -c "import json; print(' '.join(f['path'] for f in json.load(open('.release.json'))['version_fields']))")
           git commit -m "Release v${VERSION}"
 
           if [ -z "$REMOTE_SHA" ]; then
