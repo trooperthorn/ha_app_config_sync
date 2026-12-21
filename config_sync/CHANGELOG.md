@@ -1,5 +1,42 @@
 # Changelog
 
+## 2026.12.20.2
+
+The secret scan never looked at a file of 64 KiB or more, and now and
+then skipped one between about 32 KiB and 64 KiB, so a credential-looking
+file of that size was committed and pushed. The scan piped `git show`
+into `grep -q` with `pipefail` set. `grep -q` leaves at its first match;
+if git is still writing, which it always is for a file that does not fit
+the kernel's 64 KiB pipe buffer, git dies of SIGPIPE and the failed
+pipeline was read as "nothing found". The check that a file is text failed
+the same way first, so the position of the credential in the file made no
+difference. Measured on 2026.10.10.1 and 2026.12.20.1, which have the same
+scan: 90 runs out of 90 pushed every credential-looking test file of
+64 KiB or more, 2 out of 90 pushed a 60 KiB one, and none pushed a
+one-line file.
+
+Now `git grep` reads the staged file itself, with no pipe, so size no
+longer matters, and a file the scan cannot read is left out of the commit
+instead of being treated as clean. Three smaller things change with it:
+
+- Binary files are really skipped now. The image's grep is BusyBox, which
+  accepts `-I` and ignores it, so a small binary file was scanned as text.
+  Binary means what git means: a NUL byte in the first 8000 bytes, or a
+  `binary` or `-diff` attribute in a `.gitattributes` file.
+- A credential-looking file whose name starts with a colon was named in
+  the log as left out and then committed anyway. It is left out now.
+- After the update, expect a warning each cycle for any large file that
+  holds a credential-looking line and changes on the host. Its new content
+  stays out of the commits until the file is excluded or the value moves
+  to `secrets.yaml`.
+
+The scan only looks at files that a commit adds or changes, so it does not
+find a large file that an earlier version already pushed. Search a clone
+of the repository for one, and rotate any credential that turns up; the
+command is in `docs/operations.md` under "Checking the repository for
+credentials pushed before 2026.12.20.2". Smoke test scenario 5 now covers
+large files, binary files and the colon name, and fails on 2026.12.20.1.
+
 ## 2026.12.20.1
 
 The public half of the generated deploy key was logged once, on the start

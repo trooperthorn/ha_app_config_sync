@@ -295,15 +295,25 @@ adopt_remote_if_first_run() {
 SECRET_PATTERN='(-----BEGIN [A-Z ]*PRIVATE KEY-----)|(^[[:space:]]*"?(password|passwd|api_key|apikey|api_token|access_token|refresh_token|client_secret|secret|token|private_key)"?[[:space:]]*[:=][[:space:]]*"?[^"[:space:]!{$][^"[:space:]]{11,})'
 scan_staged_for_secrets() {
     [ "${SECRET_SCAN}" = "true" ] || return 0
-    local hits=0 path
+    local hits=0 path status
     while IFS= read -r -d '' path; do
-        # Only text files that are added or modified in this commit.
-        if g show ":${path}" 2>/dev/null | grep -Iq . \
-            && g show ":${path}" | grep -Eiq "${SECRET_PATTERN}"; then
-            log_warning "secret_scan: '${path}' looks like it holds a credential and was left out of the commit. Add it to exclude or move the value to secrets.yaml."
-            g reset -q -- "${path}" 2>/dev/null || true
-            hits=$((hits + 1))
-        fi
+        # Only text files that are added or modified in this commit. git grep
+        # reads the staged blob itself and -I skips what git calls binary, so
+        # no pipeline stands between a match and the verdict: `git show |
+        # grep -q` under pipefail read git's SIGPIPE death, certain for a
+        # file of 64 KiB or more, as "nothing found". Only status 1 means
+        # clean; every other status withholds the file.
+        status=0
+        g grep --cached -I -q -i -E -e "${SECRET_PATTERN}" -- ":(literal)${path}" || status=$?
+        case "${status}" in
+            1) continue ;;
+            0) log_warning "secret_scan: '${path}' looks like it holds a credential and was left out of the commit. Add it to exclude or move the value to secrets.yaml." ;;
+            *) log_warning "secret_scan: '${path}' could not be scanned (git grep status ${status}) and was left out of the commit." ;;
+        esac
+        # A literal pathspec: a name starting with a colon is pathspec magic
+        # otherwise, the reset fails, and the file is committed after all.
+        g reset -q -- ":(literal)${path}" 2>/dev/null || true
+        hits=$((hits + 1))
     done < <(g diff --cached --name-only --diff-filter=AM -z)
     [ "${hits}" -eq 0 ] || log_warning "secret_scan left ${hits} file(s) uncommitted."
 }
