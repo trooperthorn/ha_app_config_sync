@@ -250,3 +250,98 @@ second app and is where DOCS.md already sends the operator. Smoke test
 scenario 13 covers the generated key across two starts, loop mode, an
 operator key, and a passphrase-protected key, with no SSH server (the
 lines are logged before the first connection).
+
+## 2026-12-20: the secret scan reads the staged file with `git grep`, not through a pipe
+
+Found by ShellCheck 0.12.0 (SC2337), not on the live install: the scan
+tested each staged file with `git show ":path" | grep -Iq .` and then
+`git show ":path" | grep -Eiq PATTERN`, in a script that sets `pipefail`.
+`grep -q` exits at its first match. When the file does not fit the
+kernel's 64 KiB pipe buffer, git is still writing at that moment and dies
+of SIGPIPE, the pipeline's status is 141, and the `if` took that for "not
+text" or "no match". Either way the file was committed and pushed.
+
+From 64 KiB up this was not a race. The measurements were made on
+2026.10.10.1 and 2026.12.20.1, which have the same scan, in images with
+BusyBox grep 1.37.0 and git 2.54.1. Through the engine, each of 90 first
+runs pushed credential-looking files of 64 KiB, 1 MiB and 4 MiB with the
+credential on the first line, and each of 60 pushed one of 200 KiB with
+it on the last line; a one-line file was withheld 90 times out of 90. So
+no text file of 64 KiB or more was ever scanned, wherever the credential
+sat.
+
+Below 64 KiB it is a race, and a rarer one. In 1000 attempts per size,
+the text test failed 0 times up to 24 KiB, 3 times at 32 KiB, 7 at 48 KiB,
+27 at 60 KiB and 20 at 63 KiB, and 2 of the 90 engine runs pushed a 60 KiB
+credential-looking file. The likely cause, not confirmed, is that git
+writes a blob in several pieces and can still be writing when grep leaves.
+A withheld file is staged and scanned again on every cycle, so a file in
+that range that was withheld would be committed sooner or later.
+
+Whether the live repository holds a file the scan missed has not been
+checked; operations.md has the command.
+
+The same measurement showed that the binary skip never worked as written.
+BusyBox grep accepts `-I` and ignores it, so small binary files were
+scanned as text and large ones were skipped only by the same SIGPIPE.
+
+The scan now runs `git grep --cached -a -q -i -E` on each added or
+modified path. It reads the blob from the index in one process, so there
+is no writer whose death can change the verdict. Status 1 is the only
+clean result; status 0 withholds the file as before, and any other status
+withholds it with a "could not be scanned" warning, because an unreadable
+file being treated as clean is the failure this entry is about. The
+pattern is unchanged. On 26 sample lines run through both matchers in the
+image, BusyBox grep and git grep matched the same 15.
+
+Binary files are scanned too (`-a`), by the owner's decision on
+2026-12-20. The first version of this change skipped them with `-I`,
+which is what the old code meant to do. That left two ways past the scan:
+a text file with a NUL byte in its first 8000 bytes, which git calls
+binary, and a `.gitattributes` file marking a text file `binary` or
+`-diff` (seen in the image: the marked file was pushed). A scan that
+skips a kind of file is a way out for a credential, and the cost of not
+skipping is small: a binary file that happens to hold a matching line is
+withheld and named every cycle until it is excluded, and the scan of a
+64 MiB binary file took under one second in the image (0.89 s for random
+bytes, 0.82 s for the same with no newline, 0.27 s for zeros). With `-a`
+the marked file is withheld, and a private key block is found after a NUL
+byte on the same line.
+
+Alternatives considered. ShellCheck's own suggestion, `grep -q PATTERN
+<(git show ...)`, fixes the status but keeps BusyBox grep, which scans
+binary files only because it ignores a flag and treats its own failure
+(status 2) the same as "no match". Dropping `pipefail` for the function
+would hide the next real failure of git.
+
+Known limits of the new form:
+
+- A matching line is only found in an encoding where the pattern's
+  characters are single bytes. The same credential line written as UTF-16
+  is not matched (checked by hand). That was true of the old scan too.
+- The "could not be scanned" branch was checked by hand with a
+  deliberately broken pattern (git grep status 128, both files withheld,
+  nothing pushed). The smoke test has no way to make git grep fail.
+
+The withhold step itself had a second hole: `git reset -q -- "path"`
+parsed a name starting with a colon as pathspec magic, failed, and the
+error was discarded, so the file was logged as left out and then
+committed. The pathspec is now `:(literal)`, as elsewhere in the engine.
+The `2>/dev/null || true` after it is unchanged because no other way to
+make that reset fail is known.
+
+`untrack_excluded_deleted_by_remote` has the same shape,
+`git ls-files ... | grep -q .`, and ShellCheck 0.12.0 still reports it. It
+is unchanged: the pathspec is one literal path, so git writes at most one
+line, in one write smaller than the pipe buffer, and has nothing left to
+write when grep exits. 6000 runs in the image (a 10 byte path and a 406
+byte path, 3000 each) never returned non-zero. The ShellCheck on GitHub's
+runner does not report SC2337 yet; when it does, that line will fail the
+lint job and should become a test on captured output.
+
+Smoke test scenario 5 now adds two large credential-looking files (first
+line, last line), a large clean file, two binary files with a
+credential-looking line and one without, and a credential-looking file
+whose name starts with a colon. It failed five
+runs out of five on each of 2026.10.10.1 and 2026.12.20.1, and passes
+now. Shipped as 2026.12.20.2.

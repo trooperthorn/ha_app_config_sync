@@ -48,6 +48,28 @@ Advanced SSH & Web Terminal add-on does not see app data directories):
 `state` is `running`, `ok`, or `error`; `last_error` carries git's own
 message. `log_level: debug` lists every file a merge wrote.
 
+## Checking the repository for credentials pushed before 2026.12.20.2
+
+Up to 2026.12.20.1 the secret scan skipped every file of 64 KiB or more
+and, now and then, a smaller one (decisions.md, 2026-12-20), and it only
+ever looks at files a commit adds or changes. A credential-looking file
+that an earlier version pushed is therefore still in the repository and
+will not be reported. In
+a clone of the configuration repository, from Git Bash or WSL (PowerShell
+does not pass the double quotes through), list the files the scan would
+withhold today:
+
+```bash
+git grep -a -i -l -E -e '(-----BEGIN [A-Z ]*PRIVATE KEY-----)|(^[[:space:]]*"?(password|passwd|api_key|apikey|api_token|access_token|refresh_token|client_secret|secret|token|private_key)"?[[:space:]]*[:=][[:space:]]*"?[^"[:space:]!{$][^"[:space:]]{11,})'
+```
+
+The pattern is the engine's `SECRET_PATTERN` as of 2026.12.20.2. No output
+means the current tree is clean; it says nothing about earlier commits.
+For each file listed, decide whether the value is a real credential. If it
+is, rotate it at its source, because removing the file leaves the value
+in the repository's history, then add the path to `exclude` and stop
+tracking it as described in the next section.
+
 ## A path was tracked and is now excluded
 
 Adding a pattern to `exclude` stops new changes to that path from being
