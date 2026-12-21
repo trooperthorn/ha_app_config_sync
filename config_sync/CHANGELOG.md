@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026.12.20.2
+
+The secret scan did not scan any text file larger than about 64 KB. Such a
+file was committed and pushed whatever it contained, in every version from
+2026.09.22.1. The scan piped the file into `grep -q`, which stops at its
+first match; for a large file that ended the pipe early, and the script
+took the broken pipe for "no match". Smaller files were scanned correctly.
+
+Now the size of a file does not matter. The fix does not look back: a
+large file with a credential that an earlier version pushed is still in
+the repository and its history, and is only examined again when it
+changes on the host. After updating, check the repository as described
+under "Files the secret scan missed" in `docs/operations.md`, and treat
+any credential found there as exposed to everyone who can read the
+repository. Smoke test scenario 5 now includes large files and fails on
+2026.10.10.1.
+
 ## 2026.10.10.1
 
 Excluding a path the repository already tracked could delete it from the

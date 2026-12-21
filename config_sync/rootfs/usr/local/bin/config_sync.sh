@@ -267,9 +267,13 @@ scan_staged_for_secrets() {
     [ "${SECRET_SCAN}" = "true" ] || return 0
     local hits=0 path
     while IFS= read -r -d '' path; do
-        # Only text files that are added or modified in this commit.
-        if g show ":${path}" 2>/dev/null | grep -Iq . \
-            && g show ":${path}" | grep -Eiq "${SECRET_PATTERN}"; then
+        # Only text files that are added or modified in this commit. grep
+        # reads a process substitution, not a pipeline: grep -q exits at
+        # its first match, git then dies of SIGPIPE if it is still writing,
+        # and under pipefail that failed the pipeline, so every text file
+        # larger than a pipe buffer counted as clean.
+        if grep -Iq . < <(g show ":${path}" 2>/dev/null) \
+            && grep -Eiq "${SECRET_PATTERN}" < <(g show ":${path}" 2>/dev/null); then
             log_warning "secret_scan: '${path}' looks like it holds a credential and was left out of the commit. Add it to exclude or move the value to secrets.yaml."
             g reset -q -- "${path}" 2>/dev/null || true
             hits=$((hits + 1))

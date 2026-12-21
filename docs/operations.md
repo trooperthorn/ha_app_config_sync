@@ -60,6 +60,22 @@ The next cycle merges that removal; because the path is excluded, the
 engine's `git add -A` will not re-add the host's copy, and the host's copy
 stays on disk.
 
+## Files the secret scan missed
+
+Versions before 2026.12.20.2 did not scan text files larger than about
+64 KB (see decisions.md, 2026-12-20). To see what they may have pushed,
+list the large files in a clone of the repository:
+
+```bash
+find . -path ./.git -prune -o -type f -size +60k -print
+```
+
+Open the ones that could hold a credential. For each that does: rotate
+the credential, add the path to `exclude`, and remove the file from the
+repository as described under "A path was tracked and is now excluded".
+That leaves the old value in the repository's history, which is why it has
+to be rotated rather than only removed.
+
 ## Merge could not be completed
 
 The log and `status.json` name the paths. Resolve in the repository

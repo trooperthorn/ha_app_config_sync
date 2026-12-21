@@ -99,12 +99,22 @@ ok "excluded path held in both directions"
 echo "== 5. secret-looking file stays out of the commit"
 printf 'api_token: "abcdefghijklmnopqrstuvwxyz0123"\n' > "${HOST}/looks_secret.yaml"
 printf 'password: !secret db_password\n' > "${HOST}/fine.yaml"
+# Files larger than a pipe buffer (about 380 KB here), with the credential
+# on the first line and on the last. 2026.10.10.1 and earlier pushed both:
+# no text file over roughly 64 KB was scanned at all.
+{ printf 'api_token: "abcdefghijklmnopqrstuvwxyz0123"\n'; head -n 20000 < <(yes 'filler_line: value'); } > "${HOST}/big_secret_first.yaml"
+{ head -n 20000 < <(yes 'filler_line: value'); printf 'api_token: "abcdefghijklmnopqrstuvwxyz0123"\n'; } > "${HOST}/big_secret_last.yaml"
+head -n 20000 < <(yes 'filler_line: value') > "${HOST}/big_fine.yaml"
 sync 2>&1 | tee "${WORK}/step5.log" | sed 's/^/    /'
 git -C "${CLONE}" pull -q origin main
 [ ! -e "${CLONE}/looks_secret.yaml" ] || fail "a credential-looking file was pushed"
 [ -f "${CLONE}/fine.yaml" ] || fail "a !secret reference was wrongly withheld"
 grep -q "looks_secret.yaml" "${WORK}/step5.log" || fail "the secret scan did not name the file"
-rm -f "${HOST}/looks_secret.yaml"
+[ ! -e "${CLONE}/big_secret_first.yaml" ] || fail "a large file with a credential on its first line was pushed"
+[ ! -e "${CLONE}/big_secret_last.yaml" ] || fail "a large file with a credential on its last line was pushed"
+[ -f "${CLONE}/big_fine.yaml" ] || fail "a large file without a credential was wrongly withheld"
+grep -q "secret_scan left 3 file(s) uncommitted" "${WORK}/step5.log" || fail "the secret scan did not report three withheld files"
+rm -f "${HOST}/looks_secret.yaml" "${HOST}/big_secret_first.yaml" "${HOST}/big_secret_last.yaml"
 ok "secret scan"
 
 echo "== 6. same-line conflict resolves to conflict_winner"

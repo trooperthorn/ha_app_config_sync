@@ -208,3 +208,44 @@ deprecation (developer blog, "The multicast plugin is being deprecated",
 2026-11-17) does not apply: the app does no discovery. Evidence and the
 device test are in security.md under "Supervisor 2026.12 reduced default
 capabilities". The device test has not been run.
+
+## 2026-12-20: the secret scan reads the staged file without a pipeline
+
+From 2026.09.22.1 to 2026.10.10.1 the secret scan tested each staged file
+with `git show ":path" | grep -Iq .` and then
+`git show ":path" | grep -Eiq "$SECRET_PATTERN"`, in a script that sets
+`pipefail`. `grep -q` exits at its first match. For a file larger than the
+kernel's pipe buffer (about 64 KB) git is still writing at that moment and
+dies of SIGPIPE, the pipeline's status is git's, and the `if` read that as
+"no match". The first test matches on the first line of any text file, so
+it failed for every large text file and the credential pattern was never
+tried: no text file over roughly 64 KB was scanned, wherever the
+credential sat in it. Smaller files were scanned correctly, which is why
+smoke test scenario 5, with its one-line file, passed.
+
+Measured with the 2026.10.10.1 image, ten runs per case, a credential-named
+key on the first line: a 32 KB file was withheld in 10 of 10 runs, and a
+128 KB file and a 4 MB file were pushed in 10 of 10 runs each. With the
+credential on the last line the result was the same. With the fix, none
+of the 60 runs pushed the file. ShellCheck reports
+this as SC2337 from a release newer than the one on the CI runner, which
+is how it was noticed.
+
+Both tests now read a process substitution (`grep ... < <(git show ...)`),
+so the status is grep's alone and git ending early changes nothing. The
+two-step shape (text file first, then the pattern) is kept. An alternative
+considered: `git grep --cached`, which needs no second process; rejected
+for now because it would also change which paths are searched under the
+sparse checkout, and that is a larger change than the defect needs.
+
+The second `... | grep -q .` in `untrack_excluded_deleted_by_remote` is
+left as it is. Its input is at most one path, which git writes in a single
+call before grep can exit, so the race cannot occur there. ShellCheck
+stable still reports SC2337 on that line.
+
+The fix does not look back. A large file that was pushed before stays in
+the repository and its history, and is only examined again when the host
+changes it. operations.md has the check for what earlier versions may
+have pushed. Smoke test scenario 5 now includes three files of about
+380 KB (credential first, credential last, no credential); it fails on
+2026.10.10.1.
